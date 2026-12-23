@@ -85,6 +85,9 @@ private fun ChessAssistApp() {
     var capturePreview by remember { mutableStateOf<Bitmap?>(null) }
     var recognizedBoard by remember { mutableStateOf<BoardRecognitionResult?>(null) }
     var isRecognizing by remember { mutableStateOf(false) }
+    var scanSideToMove by remember { mutableStateOf("w") }
+    var isPositionAnalysing by remember { mutableStateOf(false) }
+    var positionAnalysis by remember { mutableStateOf<PositionAnalysis?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val captureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -236,15 +239,62 @@ private fun ChessAssistApp() {
                     Text("Recognition confidence: ${(result.meanConfidence * 100).toInt()}% average · ${(result.minConfidence * 100).toInt()}% weakest square", color = if (result.reliable) accent else Color(0xFFFFC15A))
                     Text("Orientation: ${result.orientation} side at bottom", color = Color.LightGray)
                     Text(result.fen, color = Color(0xFFB4C0C3), style = MaterialTheme.typography.bodySmall)
-                    Text("The image cannot reliably reveal whose turn it is or castling rights. This preview assumes White to move and no castling rights.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
+                    Text("The image cannot reliably reveal whose turn it is or castling rights. Choose whose turn it is before analysis; castling rights are conservatively disabled.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { scanSideToMove = if (scanSideToMove == "w") "b" else "w" }, modifier = Modifier.fillMaxWidth()) {
+                        Text("SIDE TO MOVE: " + if (scanSideToMove == "w") "WHITE" else "BLACK")
+                    }
+                    Button(
+                        onClick = {
+                            if (!isPositionAnalysing) {
+                                isPositionAnalysing = true
+                                captureStatus = "Stockfish is analysing the recognised position..."
+                                val liveFen = result.placement + " " + scanSideToMove + " - - 0 1"
+                                scope.launch {
+                                    try {
+                                        val analysis = withContext(Dispatchers.IO) {
+                                            analysePosition(liveFen, depth)
+                                        }
+                                        val position = Board().apply { loadFromFen(liveFen) }
+                                        val highlights = findAttackHighlights(position)
+                                        positionAnalysis = analysis
+                                        ScreenCaptureState.overlayData = ScreenOverlayData(
+                                            boardBounds = result.bounds,
+                                            bestMove = analysis.bestMove,
+                                            attackers = highlights.first,
+                                            threatened = highlights.second,
+                                            orientation = result.orientation,
+                                            evaluation = analysis.evaluation
+                                        )
+                                        context.startService(Intent(context, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_UPDATE_OVERLAY))
+                                        captureStatus = "Analysis ready. Switch back to the captured chessboard to see the overlay."
+                                    } catch (error: Exception) {
+                                        captureStatus = "Stockfish analysis failed: " + (error.message ?: "unknown error")
+                                    } finally {
+                                        isPositionAnalysing = false
+                                    }
+                                }
+                            }
+                        },
+                        enabled = !isPositionAnalysing && result.reliable,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(if (isPositionAnalysing) "ANALYSING..." else "ANALYSE & SHOW BOARD OVERLAY") }
+                    positionAnalysis?.let { analysis ->
+                        Text("Best move: ${analysis.bestMove}   ·   Evaluation: ${analysis.evaluation}", color = accent)
+                        OutlinedButton(onClick = {
+                            ScreenCaptureState.overlayData = null
+                            context.startService(Intent(context, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_UPDATE_OVERLAY))
+                            positionAnalysis = null
+                        }, modifier = Modifier.fillMaxWidth()) { Text("CLEAR BOARD OVERLAY") }
+                    }
                     Button(onClick = {
-                        boardFen = result.fen
-                        history = listOf(result.fen)
+                        val liveFen = result.placement + " " + scanSideToMove + " - - 0 1"
+                        boardFen = liveFen
+                        history = listOf(liveFen)
                         sanHistory = emptyList()
                         ply = 0
                         refresh++
                         page = "Board"
-                    }, modifier = Modifier.fillMaxWidth()) { Text("LOAD RECOGNISED POSITION") }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("LOAD RECOGNISED POSITION INTO APP") }
                 }
                 capturePreview?.let { frame ->
                     Image(bitmap = frame.asImageBitmap(), contentDescription = "Latest screen capture preview", modifier = Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
