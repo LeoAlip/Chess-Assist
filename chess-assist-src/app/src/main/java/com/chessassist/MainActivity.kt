@@ -20,6 +20,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.github.bhlangonijr.chesslib.Board
 import com.github.bhlangonijr.chesslib.Piece
 import com.github.bhlangonijr.chesslib.Square
@@ -60,6 +63,10 @@ private fun ChessAssistApp() {
     var ply by remember { mutableIntStateOf(0) }
     var selected by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
+    var moveReviews by remember { mutableStateOf(emptyList<MoveReview>()) }
+    var analysisMessage by remember { mutableStateOf("") }
+    var isAnalysing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     BackHandler(page != "Home") { page = "Home"; message = "" }
 
     val board = remember(boardFen, refresh) {
@@ -148,6 +155,8 @@ private fun ChessAssistApp() {
                         boardFen = parsed.first.last()
                         history = parsed.first
                         sanHistory = parsed.second
+                        moveReviews = emptyList()
+                        analysisMessage = ""
                         ply = history.lastIndex
                         refresh++; page = "Game review"; message = ""
                     } catch (e: Exception) { message = "Could not replay this PGN. Check its move notation and try again." }
@@ -166,7 +175,56 @@ private fun ChessAssistApp() {
                 sanHistory.chunked(2).forEachIndexed { index, pair ->
                     Text("${index + 1}. ${pair.joinToString("  ")}", color = if (index * 2 < ply) accent else Color.LightGray)
                 }
-                Text("You are reviewing a saved game. No live-game recommendations are provided.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = {
+                        if (!isAnalysing) {
+                            isAnalysing = true
+                            analysisMessage = "Starting Stockfish..."
+                            moveReviews = emptyList()
+                            scope.launch {
+                                try {
+                                    moveReviews = withContext(Dispatchers.IO) {
+                                        analyseCompletedGame(history, sanHistory, depth) { current, total ->
+                                            analysisMessage = "Analysing move $current of $total..."
+                                        }
+                                    }
+                                    analysisMessage = "Analysis complete."
+                                } catch (error: Exception) {
+                                    analysisMessage = error.message ?: "Stockfish analysis failed."
+                                } finally {
+                                    isAnalysing = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isAnalysing,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (isAnalysing) "ANALYSING..." else "ANALYSE COMPLETED GAME")
+                }
+                if (analysisMessage.isNotBlank()) {
+                    Text(analysisMessage, color = if (analysisMessage.contains("failed", true)) Color(0xFFFF9B91) else accent)
+                }
+                if (moveReviews.isNotEmpty()) {
+                    Text("Stockfish feedback", style = MaterialTheme.typography.titleMedium)
+                    moveReviews.forEach { review ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF202A30)),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${review.ply}. ${review.san}", fontWeight = FontWeight.SemiBold)
+                                    Text(review.label, color = if (review.label == "Blunder" || review.label == "Mistake") Color(0xFFFF9B91) else accent)
+                                }
+                                Text("Played: ${review.playedUci}   Best: ${review.bestUci}", color = Color.LightGray)
+                                Text("Position eval: ${review.evaluation}   Estimated loss: ${review.lossCp} cp", color = Color(0xFFB4C0C3), style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+                Text("This analysis is for a saved, completed game. It does not provide move suggestions during live online play.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
             }
             "Settings" -> {
                 Text("Review preferences", style = MaterialTheme.typography.titleLarge)
