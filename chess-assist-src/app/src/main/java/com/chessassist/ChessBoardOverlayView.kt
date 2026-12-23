@@ -95,7 +95,7 @@ class ChessBoardOverlayView(context: Context) : View(context) {
                 to.y - sin(angle) * headLength
             )
             canvas.drawLine(from.x, from.y, tip.x, tip.y, bluePaint)
-            val wing = 0.55
+            val wing = 0.55f
             val left = android.graphics.PointF(
                 tip.x - cos(angle - wing) * headLength,
                 tip.y - sin(angle - wing) * headLength
