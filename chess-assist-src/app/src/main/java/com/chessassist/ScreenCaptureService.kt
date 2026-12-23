@@ -27,6 +27,12 @@ import android.widget.TextView
 import androidx.core.app.NotificationCompat
 import android.content.pm.ServiceInfo
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * User-consented screen capture session. Captured frames stay in process memory;
@@ -41,6 +47,9 @@ class ScreenCaptureService : Service() {
     private var windowManager: WindowManager? = null
     private var lastFrameAt = 0L
     private var stopping = false
+    private val analysisScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var scanJob: Job? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -165,7 +174,7 @@ class ScreenCaptureService : Service() {
         }
 
         val pill = TextView(this).apply {
-            text = ScreenCaptureState.overlayData?.let { "CHESS ASSIST  •  ${it.bestMove}  •  ${it.evaluation}   ×" } ?: "CHESS ASSIST  •  CAPTURING   ×"
+            text = ScreenCaptureState.overlayData?.let { "CHESS ASSIST  •  ${it.bestMove}  •  ${it.evaluation}  •  TAP TO SCAN" } ?: "CHESS ASSIST  •  TAP TO SCAN  •  HOLD TO STOP"
             textSize = 12f
             setTextColor(android.graphics.Color.WHITE)
             setPadding(16, 11, 16, 11)
@@ -175,8 +184,9 @@ class ScreenCaptureService : Service() {
                 setStroke(2, android.graphics.Color.rgb(50, 216, 255))
             }
             elevation = 12f
-            contentDescription = "Tap to stop Chess Assist screen capture"
-            setOnClickListener { stopCapture() }
+            contentDescription = "Tap to scan the chessboard; long-press to stop screen capture"
+            setOnClickListener { scanLatestFrame() }
+            setOnLongClickListener { stopCapture(); true }
         }
         val params = LayoutParams(
             LayoutParams.WRAP_CONTENT,
@@ -239,13 +249,64 @@ class ScreenCaptureService : Service() {
         }
         chessOverlayView = null
         ScreenCaptureState.overlayData = null
+        ScreenCaptureState.lastPlacement = null
         ScreenCaptureState.clearFrame()
+        scanJob?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+    private fun scanLatestFrame() {
+        if (!ScreenCaptureState.isCapturing || scanJob?.isActive == true) return
+        val frame = ScreenCaptureState.copyLatestFrame()
+        if (frame == null) {
+            overlayView?.text = "NO FRAME YET  •  TRY AGAIN"
+            return
+        }
+        scanJob = analysisScope.launch {
+            try {
+                val scan = BoardRecognizer.recognize(this@ScreenCaptureService, frame)
+                if (scan == null) {
+                    mainHandler.post { overlayView?.text = "BOARD NOT FOUND  •  TAP TO RETRY" }
+                    return@launch
+                }
+                if (!scan.reliable) {
+                    mainHandler.post { overlayView?.text = "LOW CONFIDENCE  •  CHECK BOARD" }
+                    return@launch
+                }
+
+                val previousPlacement = ScreenCaptureState.lastPlacement
+                if (previousPlacement != null && previousPlacement != scan.placement) {
+                    ScreenCaptureState.sideToMove = if (ScreenCaptureState.sideToMove == "w") "b" else "w"
+                }
+                ScreenCaptureState.lastPlacement = scan.placement
+                val fen = scan.placement + " " + ScreenCaptureState.sideToMove + " - - 0 1"
+                val analysis = analysePosition(fen, 12)
+                val highlights = computeAttackHighlights(fen)
+                val data = ScreenOverlayData(
+                    boardBounds = scan.bounds,
+                    bestMove = analysis.bestMove,
+                    attackers = highlights.first,
+                    threatened = highlights.second,
+                    orientation = scan.orientation,
+                    evaluation = analysis.evaluation
+                )
+                ScreenCaptureState.overlayData = data
+                mainHandler.post {
+                    chessOverlayView?.update(data)
+                    overlayView?.text = "CHESS ASSIST  •  ${analysis.bestMove}  •  ${analysis.evaluation}  •  TAP TO SCAN"
+                }
+            } catch (_: Exception) {
+                mainHandler.post { overlayView?.text = "SCAN FAILED  •  TAP TO RETRY" }
+            } finally {
+                if (!frame.isRecycled) frame.recycle()
+            }
+        }
+    }
+
     override fun onDestroy() {
         if (ScreenCaptureState.isCapturing) stopCapture()
+        analysisScope.cancel()
         super.onDestroy()
     }
 
