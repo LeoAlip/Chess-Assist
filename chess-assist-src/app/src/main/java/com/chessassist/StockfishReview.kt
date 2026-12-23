@@ -5,6 +5,8 @@ import com.github.bhlangonijr.chesslib.Piece
 import fr.axl_lvy.stockfish_multiplatform.Score
 import fr.axl_lvy.stockfish_multiplatform.getStockfish
 
+data class PositionAnalysis(val bestMove: String, val evaluation: String, val centipawns: Int)
+
 data class MoveReview(
     val ply: Int,
     val san: String,
@@ -14,6 +16,21 @@ data class MoveReview(
     val lossCp: Int,
     val label: String
 )
+
+suspend fun analysePosition(fen: String, depth: Int): PositionAnalysis {
+    val engine = getStockfish()
+    engine.setOption("Threads", "2")
+    engine.setOption("Hash", "64")
+    engine.setPosition(fen = fen)
+    val result = engine.search(depth = depth)
+    val info = result.info.lastOrNull { it.multiPV == null || it.multiPV == 1 }
+    val score = scoreAsCentipawns(info?.score)
+    return PositionAnalysis(
+        bestMove = result.bestMove,
+        evaluation = formatEvaluation(score),
+        centipawns = score
+    )
+}
 
 suspend fun analyseCompletedGame(
     positions: List<String>,
