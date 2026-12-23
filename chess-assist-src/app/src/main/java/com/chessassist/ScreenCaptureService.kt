@@ -70,7 +70,7 @@ class ScreenCaptureService : Service() {
         if (intent?.action == ACTION_UPDATE_OVERLAY) {
             chessOverlayView?.update(ScreenCaptureState.overlayData)
             ScreenCaptureState.overlayData?.let { data ->
-                overlayView?.text = "CHESS ASSIST  •  ${data.bestMove}  •  ${data.evaluation}   ×"
+                overlayView?.contentDescription = "Chess Assist. ${data.bestMove}. ${data.evaluation}"
             }
             return START_STICKY
         }
@@ -297,7 +297,7 @@ class ScreenCaptureService : Service() {
             })
         })
         label("User side: ${if (ScreenCaptureState.userSide == "b") "Black" else "White"}",12f)
-        val popup=PopupWindow(panel,dp(270),WindowManager.LayoutParams.WRAP_CONTENT,false).apply {
+        val popup=PopupWindow(panel,dp(270),WindowManager.LayoutParams.WRAP_CONTENT,true).apply {
             isOutsideTouchable=true; setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
             elevation=dp(12).toFloat(); setOnDismissListener { menuWindow=null }
         }
@@ -311,7 +311,7 @@ class ScreenCaptureService : Service() {
         if (generation == lastScannedGeneration) return
         val frame = ScreenCaptureState.copyLatestFrame()
         if (frame == null) {
-            overlayView?.text = "NO FRAME YET  •  TRY AGAIN"
+            overlayView?.contentDescription = "No screen frame yet"
             return
         }
         lastScannedGeneration = generation
@@ -319,11 +319,11 @@ class ScreenCaptureService : Service() {
             try {
                 val scan = BoardRecognizer.recognize(this@ScreenCaptureService, frame)
                 if (scan == null) {
-                    mainHandler.post { overlayView?.text = "BOARD NOT FOUND  •  TAP TO RETRY" }
+                    mainHandler.post { overlayView?.contentDescription = "Chessboard not found yet" }
                     return@launch
                 }
                 if (!scan.reliable) {
-                    mainHandler.post { overlayView?.text = "LOW CONFIDENCE  •  CHECK BOARD" }
+                    mainHandler.post { overlayView?.contentDescription = "Board recognition confidence is low" }
                     return@launch
                 }
 
@@ -347,10 +347,10 @@ class ScreenCaptureService : Service() {
                 ScreenCaptureState.overlayData = data
                 mainHandler.post {
                     chessOverlayView?.update(data)
-                    overlayView?.text = "CHESS ASSIST  •  ${analysis.bestMove}  •  ${analysis.evaluation}  •  TAP TO SCAN"
+                    overlayView?.contentDescription = "Chess Assist. Best move ${analysis.bestMove}. Evaluation ${analysis.evaluation}"
                 }
             } catch (_: Exception) {
-                mainHandler.post { overlayView?.text = "SCAN FAILED  •  TAP TO RETRY" }
+                mainHandler.post { overlayView?.contentDescription = "Scan failed. Waiting for next automatic scan" }
             } finally {
                 if (!frame.isRecycled) frame.recycle()
             }
