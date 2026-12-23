@@ -90,7 +90,7 @@ class ScreenCaptureService : Service() {
                 val image = imageReader.acquireLatestImage() ?: return@setOnImageAvailableListener
                 lastFrameAt = now
                 try {
-                    ScreenCaptureState.latestFrame = imageToBitmap(image)
+                    ScreenCaptureState.updateFrame(imageToBitmap(image))
                 } catch (_: Exception) {
                     // A later frame can recover from transient buffer layout changes.
                 } finally {
@@ -210,8 +210,7 @@ class ScreenCaptureService : Service() {
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
         overlayView = null
-        ScreenCaptureState.latestFrame?.recycle()
-        ScreenCaptureState.latestFrame = null
+        ScreenCaptureState.clearFrame()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
