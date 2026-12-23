@@ -83,6 +83,8 @@ private fun ChessAssistApp() {
     var isAnalysing by remember { mutableStateOf(false) }
     var captureStatus by remember { mutableStateOf("Screen capture is off.") }
     var capturePreview by remember { mutableStateOf<Bitmap?>(null) }
+    var recognizedBoard by remember { mutableStateOf<BoardRecognitionResult?>(null) }
+    var isRecognizing by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val captureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
@@ -197,10 +199,57 @@ private fun ChessAssistApp() {
                     capturePreview = ScreenCaptureState.latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
                     captureStatus = if (capturePreview != null) "Latest captured frame loaded below." else "No frame yet. Start capture and wait a moment."
                 }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH CAPTURE PREVIEW") }
+                Button(
+                    onClick = {
+                        val frame = ScreenCaptureState.latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                        if (frame == null) {
+                            captureStatus = "No screen frame available. Start capture and wait a moment."
+                        } else if (!isRecognizing) {
+                            isRecognizing = true
+                            captureStatus = "Searching for a chessboard and recognising its pieces..."
+                            scope.launch {
+                                try {
+                                    recognizedBoard = withContext(Dispatchers.Default) {
+                                        BoardRecognizer.recognize(context, frame)
+                                    }
+                                    captureStatus = if (recognizedBoard == null) {
+                                        "No chessboard was detected. Keep the full board visible and try again."
+                                    } else if (recognizedBoard!!.reliable) {
+                                        "Board recognised. Check the FEN before using the position."
+                                    } else {
+                                        "A board-like region was found, but some squares are uncertain. Check the result carefully."
+                                    }
+                                } catch (error: Exception) {
+                                    captureStatus = "Recognition failed: " + (error.message ?: "unknown error")
+                                } finally {
+                                    frame.recycle()
+                                    isRecognizing = false
+                                }
+                            }
+                        }
+                    },
+                    enabled = !isRecognizing,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(if (isRecognizing) "RECOGNISING..." else "RECOGNISE CHESSBOARD") }
+                recognizedBoard?.let { result ->
+                    Text("Detected position", style = MaterialTheme.typography.titleMedium)
+                    Text("Recognition confidence: ${(result.meanConfidence * 100).toInt()}% average · ${(result.minConfidence * 100).toInt()}% weakest square", color = if (result.reliable) accent else Color(0xFFFFC15A))
+                    Text("Orientation: ${result.orientation} side at bottom", color = Color.LightGray)
+                    Text(result.fen, color = Color(0xFFB4C0C3), style = MaterialTheme.typography.bodySmall)
+                    Text("The image cannot reliably reveal whose turn it is or castling rights. This preview assumes White to move and no castling rights.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = {
+                        boardFen = result.fen
+                        history = listOf(result.fen)
+                        sanHistory = emptyList()
+                        ply = 0
+                        refresh++
+                        page = "Board"
+                    }, modifier = Modifier.fillMaxWidth()) { Text("LOAD RECOGNISED POSITION") }
+                }
                 capturePreview?.let { frame ->
                     Image(bitmap = frame.asImageBitmap(), contentDescription = "Latest screen capture preview", modifier = Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                 }
-                Text("This build verifies the Android capture and overlay-permission pipeline. Automatic chessboard location and piece recognition are the next implementation step; the preview is not yet converted into a chess position.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
+                Text("Recognition runs on-device using an image model. It can misread unfamiliar piece sets or low-contrast boards, so inspect the FEN before trusting it. Side to move and castling rights still need confirmation.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
             }
             "FEN Import" -> {
                 Text("Paste a FEN string from a position you want to study.")
@@ -322,7 +371,7 @@ private fun ChessAssistApp() {
                 Text("Chess Assist 0.6", style = MaterialTheme.typography.titleLarge)
                 Text("A companion for chess practice, position study and completed-game review.")
                 Text("Included: interactive legal-move board, FEN import, PGN replay, Stockfish move feedback for completed games, move navigation and review preferences.")
-                Text("Screen capture permission flow and floating capture controller are now included. Automatic board recognition from captured frames is still in development.")
+                Text("Screen capture, floating capture control and on-device chessboard/piece recognition are included. Live analysis arrows on the captured board are still in development.")
                 Text("Chessboard analysis overlays currently render on the app's own practice/review board.")
             }
         }
