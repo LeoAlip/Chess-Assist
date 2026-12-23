@@ -37,6 +37,7 @@ class ScreenCaptureService : Service() {
     private var reader: ImageReader? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var overlayView: TextView? = null
+    private var chessOverlayView: ChessBoardOverlayView? = null
     private var windowManager: WindowManager? = null
     private var lastFrameAt = 0L
     private var stopping = false
@@ -47,6 +48,13 @@ class ScreenCaptureService : Service() {
         if (intent?.action == ACTION_STOP) {
             stopCapture()
             return START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_UPDATE_OVERLAY) {
+            chessOverlayView?.update(ScreenCaptureState.overlayData)
+            ScreenCaptureState.overlayData?.let { data ->
+                overlayView?.text = "CHESS ASSIST  •  ${data.bestMove}  •  ${data.evaluation}   ×"
+            }
+            return START_STICKY
         }
 
         if (ScreenCaptureState.isCapturing) return START_STICKY
@@ -140,8 +148,24 @@ class ScreenCaptureService : Service() {
         if (!android.provider.Settings.canDrawOverlays(this)) return
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
+        val boardOverlay = ChessBoardOverlayView(this)
+        val boardParams = LayoutParams(
+            LayoutParams.MATCH_PARENT,
+            LayoutParams.MATCH_PARENT,
+            LayoutParams.TYPE_APPLICATION_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCHABLE or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            wm.addView(boardOverlay, boardParams)
+            chessOverlayView = boardOverlay
+            boardOverlay.update(ScreenCaptureState.overlayData)
+        } catch (_: Exception) {
+            chessOverlayView = null
+        }
+
         val pill = TextView(this).apply {
-            text = "CHESS ASSIST  •  CAPTURING   ×"
+            text = ScreenCaptureState.overlayData?.let { "CHESS ASSIST  •  ${it.bestMove}  •  ${it.evaluation}   ×" } ?: "CHESS ASSIST  •  CAPTURING   ×"
             textSize = 12f
             setTextColor(android.graphics.Color.WHITE)
             setPadding(16, 11, 16, 11)
@@ -210,6 +234,11 @@ class ScreenCaptureService : Service() {
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
         overlayView = null
+        chessOverlayView?.let { view ->
+            try { windowManager?.removeView(view) } catch (_: Exception) { }
+        }
+        chessOverlayView = null
+        ScreenCaptureState.overlayData = null
         ScreenCaptureState.clearFrame()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -222,6 +251,7 @@ class ScreenCaptureService : Service() {
 
     companion object {
         const val ACTION_STOP = "com.chessassist.action.STOP_CAPTURE"
+        const val ACTION_UPDATE_OVERLAY = "com.chessassist.action.UPDATE_OVERLAY"
         const val EXTRA_RESULT_CODE = "capture_result_code"
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "chess_assist_capture"
