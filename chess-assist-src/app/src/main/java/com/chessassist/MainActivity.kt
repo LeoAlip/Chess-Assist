@@ -5,6 +5,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -165,7 +169,21 @@ private fun ChessAssistApp() {
             }
             "Game review" -> {
                 Text("Completed game replay", color = Color.LightGray)
-                ChessBoardView(board, null, emptyList(), onSquare = {})
+                val moveBefore = moveReviews.firstOrNull { it.ply == ply + 1 }
+                val lastMoveReview = moveReviews.firstOrNull { it.ply == ply }
+                ChessBoardView(
+                    board, null, emptyList(), onSquare = {},
+                    overlayReview = moveBefore,
+                    showArrow = arrows,
+                    showThreats = true
+                )
+                if (lastMoveReview != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Move ${lastMoveReview.ply}: ${lastMoveReview.san}", color = Color.LightGray)
+                        Text(lastMoveReview.label.uppercase(), color = reviewColor(lastMoveReview.label), fontWeight = FontWeight.Bold)
+                    }
+                    Text("Evaluation: ${lastMoveReview.evaluation}  ·  Loss: ${lastMoveReview.lossCp} cp", color = Color(0xFFB4C0C3), style = MaterialTheme.typography.bodySmall)
+                }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     OutlinedButton(onClick = { if (ply > 0) { ply--; boardFen = history[ply]; refresh++ } }, enabled = ply > 0) { Text("Previous") }
                     Text("$ply / ${history.lastIndex}", modifier = Modifier.align(Alignment.CenterVertically))
@@ -261,32 +279,167 @@ private fun MenuCard(title: String, detail: String, action: String, onClick: () 
 }
 
 @Composable
-private fun ChessBoardView(board: Board, selected: String?, legalMoves: List<Move>, onSquare: (String) -> Unit) {
+private fun ChessBoardView(
+    board: Board,
+    selected: String?,
+    legalMoves: List<Move>,
+    onSquare: (String) -> Unit,
+    overlayReview: MoveReview? = null,
+    showArrow: Boolean = true,
+    showThreats: Boolean = true
+) {
     val destinations = legalMoves.filter { selected != null && it.from.toString() == selected }.map { it.to.toString() }.toSet()
-    Column(Modifier.fillMaxWidth().aspectRatio(1f)) {
-        for (rank in 8 downTo 1) {
-            Row(Modifier.weight(1f)) {
-                for (file in 'A'..'H') {
-                    val square = "$file$rank"
-                    val piece = board.getPiece(Square.valueOf(square))
-                    val isLight = ((file - 'A') + rank) % 2 == 1
-                    val bg = when {
-                        selected == square -> Color(0xFFE6C65C)
-                        square in destinations -> Color(0xFFB5C97B)
-                        isLight -> boardLight
-                        else -> boardDark
-                    }
-                    Box(Modifier.weight(1f).fillMaxHeight().background(bg).clickable { onSquare(square) }, contentAlignment = Alignment.Center) {
-                        if (piece != Piece.NONE) {
-                            Text(pieceGlyph(piece), fontSize = 30.sp, color = if (piece.pieceSide.toString() == "WHITE") Color(0xFFF8F6EF) else Color(0xFF202326))
+    val (attackingSquares, threatenedSquares) = remember(board.fen) { findAttackHighlights(board) }
+    val arrowFrom = overlayReview?.bestUci?.takeIf { it.length >= 4 }?.substring(0, 2)
+    val arrowTo = overlayReview?.bestUci?.takeIf { it.length >= 4 }?.substring(2, 4)
+    val eval = overlayReview?.evaluation?.let { Regex("[-+]?[0-9]+(?:\\.[0-9]+)?").find(it)?.value?.toFloatOrNull() }
+    val whiteEval = eval?.let { if (board.sideToMove.toString() == "WHITE") it else -it } ?: 0f
+    val whiteShare = (0.5f + (whiteEval / 10f).coerceIn(-0.5f, 0.5f)).coerceIn(0.02f, 0.98f)
+
+    Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
+        Column(Modifier.fillMaxSize()) {
+            for (rank in 8 downTo 1) {
+                Row(Modifier.weight(1f)) {
+                    for (file in 'A'..'H') {
+                        val square = "$file$rank"
+                        val piece = board.getPiece(Square.valueOf(square))
+                        val isLight = ((file - 'A') + rank) % 2 == 0
+                        val bg = when {
+                            selected == square -> Color(0xFFE6C65C)
+                            square in destinations -> Color(0xFFB5C97B)
+                            isLight -> boardLight
+                            else -> boardDark
                         }
-                        if (file == 'A') Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(2.dp), fontSize = 8.sp, color = Color(0xFF35413B))
-                        if (rank == 1) Text(file.toString().lowercase(), Modifier.align(Alignment.BottomEnd).padding(2.dp), fontSize = 8.sp, color = Color(0xFF35413B))
+                        val threatColor = when {
+                            showThreats && square in threatenedSquares -> Color(0xFFFF5364)
+                            showThreats && square in attackingSquares -> Color(0xFF43E69A)
+                            else -> Color.Transparent
+                        }
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight().background(bg).clickable { onSquare(square) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (piece != Piece.NONE) {
+                                Text(pieceGlyph(piece), fontSize = 30.sp, color = if (piece.pieceSide.toString() == "WHITE") Color(0xFFF8F6EF) else Color(0xFF202326))
+                            }
+                            if (threatColor != Color.Transparent) {
+                                Box(
+                                    Modifier.fillMaxSize().padding(3.dp)
+                                        .border(5.dp, threatColor.copy(alpha = 0.22f), RoundedCornerShape(6.dp))
+                                        .border(1.8.dp, threatColor.copy(alpha = 0.95f), RoundedCornerShape(6.dp))
+                                )
+                            }
+                            if (file == 'A') Text(rank.toString(), Modifier.align(Alignment.TopStart).padding(2.dp), fontSize = 8.sp, color = Color(0xFF35413B))
+                            if (rank == 1) Text(file.toString().lowercase(), Modifier.align(Alignment.BottomEnd).padding(2.dp), fontSize = 8.sp, color = Color(0xFF35413B))
+                        }
+                    }
+                }
+            }
+        }
+
+        Canvas(Modifier.fillMaxSize()) {
+            drawRect(Color(0xFF202326).copy(alpha = 0.9f), topLeft = Offset(0f, 0f), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+            drawRect(Color(0xFFF1F0E8), topLeft = Offset(0f, size.height * (1f - whiteShare)), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height * whiteShare))
+
+            if (showArrow && arrowFrom != null && arrowTo != null) {
+                fun center(uci: String): Offset? {
+                    if (uci.length != 2 || uci[0] !in 'a'..'h' || uci[1] !in '1'..'8') return null
+                    val x = (uci[0] - 'a' + 0.5f) * size.width / 8f
+                    val y = (8 - uci[1].digitToInt() + 0.5f) * size.height / 8f
+                    return Offset(x, y)
+                }
+                val from = center(arrowFrom)
+                val to = center(arrowTo)
+                if (from != null && to != null) {
+                    val dx = to.x - from.x
+                    val dy = to.y - from.y
+                    val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+                    val ux = dx / length
+                    val uy = dy / length
+                    val tip = Offset(to.x - ux * 13.dp.toPx(), to.y - uy * 13.dp.toPx())
+                    val back = Offset(tip.x - ux * 17.dp.toPx(), tip.y - uy * 17.dp.toPx())
+                    val perp = Offset(-uy * 9.dp.toPx(), ux * 9.dp.toPx())
+                    val blue = Color(0xFF32D8FF)
+                    drawLine(blue.copy(alpha = 0.22f), from, tip, strokeWidth = 13.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(blue.copy(alpha = 0.96f), from, tip, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(blue, tip, Offset(back.x + perp.x, back.y + perp.y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                    drawLine(blue, tip, Offset(back.x - perp.x, back.y - perp.y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
+        }
+    }
+}
+
+private fun reviewColor(label: String): Color = when (label.lowercase()) {
+    "blunder", "mistake", "miss" -> Color(0xFFFF6472)
+    "inaccuracy" -> Color(0xFFFFC15A)
+    "brilliant", "great", "best move", "excellent" -> Color(0xFF42E6A0)
+    else -> Color(0xFFB8D5C2)
+}
+
+private fun findAttackHighlights(board: Board): Pair<Set<String>, Set<String>> {
+    val attackers = mutableSetOf<String>()
+    val threatened = mutableSetOf<String>()
+    fun pieceAt(file: Int, rank: Int): Piece {
+        if (file !in 0..7 || rank !in 1..8) return Piece.NONE
+        return board.getPiece(Square.valueOf("\${'A' + file}$rank"))
+    }
+    fun isWhite(piece: Piece) = piece != Piece.NONE && piece.pieceSide.toString() == "WHITE"
+    fun markTarget(fromFile: Int, fromRank: Int, toFile: Int, toRank: Int) {
+        val target = pieceAt(toFile, toRank)
+        if (target != Piece.NONE && isWhite(target) != isWhite(pieceAt(fromFile, fromRank))) {
+            attackers.add("\${'A' + fromFile}$fromRank")
+            threatened.add("\${'A' + toFile}$toRank")
+        }
+    }
+    for (rank in 1..8) for (file in 0..7) {
+        val piece = pieceAt(file, rank)
+        if (piece == Piece.NONE) continue
+        val kind = piece.name.substringAfter('_')
+        val white = isWhite(piece)
+        when (kind) {
+            "PAWN" -> {
+                val nextRank = rank + if (white) 1 else -1
+                for (df in listOf(-1, 1)) {
+                    val target = pieceAt(file + df, nextRank)
+                    if (target != Piece.NONE && isWhite(target) != white) {
+                        attackers.add("\${'A' + file}$rank")
+                        threatened.add("\${'A' + file + df}$nextRank")
+                    }
+                }
+            }
+            "KNIGHT", "KING" -> {
+                val offsets = if (kind == "KNIGHT") listOf(
+                    1 to 2, 2 to 1, 2 to -1, 1 to -2, -1 to -2, -2 to -1, -2 to 1, -1 to 2
+                ) else listOf(-1 to -1, 0 to -1, 1 to -1, -1 to 0, 1 to 0, -1 to 1, 0 to 1, 1 to 1)
+                offsets.forEach { (df, dr) ->
+                    val target = pieceAt(file + df, rank + dr)
+                    if (target != Piece.NONE && isWhite(target) != white) {
+                        attackers.add("\${'A' + file}$rank")
+                        threatened.add("\${'A' + file + df}\${rank + dr}")
+                    }
+                }
+            }
+            else -> {
+                val directions = when (kind) {
+                    "BISHOP" -> listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)
+                    "ROOK" -> listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+                    else -> listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1, -1 to 0, 1 to 0, 0 to -1, 0 to 1)
+                }
+                directions.forEach { (df, dr) ->
+                    var f = file + df
+                    var r = rank + dr
+                    while (f in 0..7 && r in 1..8) {
+                        markTarget(file, rank, f, r)
+                        if (pieceAt(f, r) != Piece.NONE) break
+                        f += df
+                        r += dr
                     }
                 }
             }
         }
     }
+    return attackers to threatened
 }
 
 private fun pieceGlyph(piece: Piece): String = when (piece.name) {
