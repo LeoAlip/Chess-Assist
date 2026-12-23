@@ -406,3 +406,36 @@ fun computeAttackHighlightsForSide(fen: String, userSide: String): Pair<Set<Stri
     }
     return opponentAttackers.toSet() to userThreatened.toSet()
 }
+
+
+/** True only when the move starts from a piece belonging to the selected player. */
+fun bestMoveStartsForSide(fen: String, bestMove: String, userSide: String): Boolean {
+    if (bestMove.length < 4 || userSide !in setOf("w", "b")) return false
+    return try {
+        val board = Board().apply { loadFromFen(fen) }
+        val from = Square.valueOf(bestMove.substring(0, 2).uppercase())
+        val piece = board.getPiece(from)
+        piece != Piece.NONE && (piece.pieceSide.toString() == "WHITE") == (userSide == "w")
+    } catch (_: Exception) {
+        false
+    }
+}
+
+/** Detect a single legal ply between two recognized placements; returns the next side to move. */
+fun inferNextSideToMove(previousPlacement: String, currentPlacement: String): String? {
+    for (mover in listOf("w", "b")) {
+        try {
+            val before = Board().apply { loadFromFen("$previousPlacement $mover - - 0 1") }
+            for (move in before.legalMoves()) {
+                val after = Board().apply { loadFromFen("$previousPlacement $mover - - 0 1") }
+                after.doMove(move)
+                if (after.fen.substringBefore(' ') == currentPlacement) {
+                    return if (mover == "w") "b" else "w"
+                }
+            }
+        } catch (_: Exception) {
+            // An incomplete or transient screenshot is not a legal position transition.
+        }
+    }
+    return null
+}
