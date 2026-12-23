@@ -202,6 +202,12 @@ private fun ChessAssistApp() {
                     capturePreview = ScreenCaptureState.copyLatestFrame()
                     captureStatus = if (capturePreview != null) "Latest captured frame loaded below." else "No frame yet. Start capture and wait a moment."
                 }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH CAPTURE PREVIEW") }
+                OutlinedButton(onClick = {
+                    scanSideToMove = if (scanSideToMove == "w") "b" else "w"
+                    ScreenCaptureState.sideToMove = scanSideToMove
+                }, modifier = Modifier.fillMaxWidth()) {
+                    Text("SIDE TO MOVE: " + if (scanSideToMove == "w") "WHITE" else "BLACK")
+                }
                 Button(
                     onClick = {
                         val frame = ScreenCaptureState.copyLatestFrame()
@@ -240,15 +246,14 @@ private fun ChessAssistApp() {
                     Text("Orientation: ${result.orientation} side at bottom", color = Color.LightGray)
                     Text(result.fen, color = Color(0xFFB4C0C3), style = MaterialTheme.typography.bodySmall)
                     Text("The image cannot reliably reveal whose turn it is or castling rights. Choose whose turn it is before analysis; castling rights are conservatively disabled.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { scanSideToMove = if (scanSideToMove == "w") "b" else "w" }, modifier = Modifier.fillMaxWidth()) {
-                        Text("SIDE TO MOVE: " + if (scanSideToMove == "w") "WHITE" else "BLACK")
-                    }
                     Button(
                         onClick = {
                             if (!isPositionAnalysing) {
                                 isPositionAnalysing = true
                                 captureStatus = "Stockfish is analysing the recognised position..."
                                 val liveFen = result.placement + " " + scanSideToMove + " - - 0 1"
+                                ScreenCaptureState.sideToMove = scanSideToMove
+                                ScreenCaptureState.lastPlacement = result.placement
                                 scope.launch {
                                     try {
                                         val analysis = withContext(Dispatchers.IO) {
