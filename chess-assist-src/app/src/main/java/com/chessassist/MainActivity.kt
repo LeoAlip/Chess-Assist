@@ -382,14 +382,14 @@ private fun findAttackHighlights(board: Board): Pair<Set<String>, Set<String>> {
     val threatened = mutableSetOf<String>()
     fun pieceAt(file: Int, rank: Int): Piece {
         if (file !in 0..7 || rank !in 1..8) return Piece.NONE
-        return board.getPiece(Square.valueOf("\${'A' + file}$rank"))
+        return board.getPiece(Square.valueOf(('A' + file).toString() + rank))
     }
     fun isWhite(piece: Piece) = piece != Piece.NONE && piece.pieceSide.toString() == "WHITE"
     fun markTarget(fromFile: Int, fromRank: Int, toFile: Int, toRank: Int) {
         val target = pieceAt(toFile, toRank)
         if (target != Piece.NONE && isWhite(target) != isWhite(pieceAt(fromFile, fromRank))) {
-            attackers.add("\${'A' + fromFile}$fromRank")
-            threatened.add("\${'A' + toFile}$toRank")
+            attackers.add(('A' + fromFile).toString() + fromRank.toString())
+            threatened.add(('A' + toFile).toString() + toRank.toString())
         }
     }
     for (rank in 1..8) for (file in 0..7) {
@@ -403,8 +403,8 @@ private fun findAttackHighlights(board: Board): Pair<Set<String>, Set<String>> {
                 for (df in listOf(-1, 1)) {
                     val target = pieceAt(file + df, nextRank)
                     if (target != Piece.NONE && isWhite(target) != white) {
-                        attackers.add("\${'A' + file}$rank")
-                        threatened.add("\${'A' + file + df}$nextRank")
+                        attackers.add(('A' + file).toString() + rank.toString())
+                        threatened.add(('A' + file + df).toString() + nextRank.toString())
                     }
                 }
             }
@@ -416,7 +416,7 @@ private fun findAttackHighlights(board: Board): Pair<Set<String>, Set<String>> {
                     val target = pieceAt(file + df, rank + dr)
                     if (target != Piece.NONE && isWhite(target) != white) {
                         attackers.add("\${'A' + file}$rank")
-                        threatened.add("\${'A' + file + df}\${rank + dr}")
+                        threatened.add(('A' + file + df).toString() + (rank + dr).toString())
                     }
                 }
             }
