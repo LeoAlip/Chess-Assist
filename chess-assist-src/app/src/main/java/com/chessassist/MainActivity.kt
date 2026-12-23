@@ -1,11 +1,21 @@
 package com.chessassist
 
 import android.os.Bundle
+import android.app.Activity
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.provider.Settings
+import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -18,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +81,21 @@ private fun ChessAssistApp() {
     var moveReviews by remember { mutableStateOf(emptyList<MoveReview>()) }
     var analysisMessage by remember { mutableStateOf("") }
     var isAnalysing by remember { mutableStateOf(false) }
+    var captureStatus by remember { mutableStateOf("Screen capture is off.") }
+    var capturePreview by remember { mutableStateOf<Bitmap?>(null) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val captureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            val serviceIntent = Intent(context, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+            }
+            ContextCompat.startForegroundService(context, serviceIntent)
+            captureStatus = "Capture permission granted. The floating controller should appear shortly."
+        } else {
+            captureStatus = "Screen capture permission was cancelled."
+        }
+    }
     val scope = rememberCoroutineScope()
     BackHandler(page != "Home") { page = "Home"; message = "" }
 
@@ -96,6 +122,17 @@ private fun ChessAssistApp() {
             "Home" -> {
                 Text("Your chess workspace", color = Color.LightGray)
                 MenuCard("Practice board", "Play through legal moves on a chessboard.", "OPEN") { page = "Board"; boardFen = START_FEN; history = listOf(START_FEN); sanHistory = emptyList(); ply = 0 }
+                MenuCard("Screen capture", "Capture your screen with Android's permission prompt and a floating stop control.", "START") {
+                    if (!Settings.canDrawOverlays(context)) {
+                        captureStatus = "Allow Chess Assist to display over other apps, then return and tap START again."
+                        val settingsIntent = Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName))
+                        context.startActivity(settingsIntent)
+                    } else {
+                        val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        captureLauncher.launch(manager.createScreenCaptureIntent())
+                    }
+                    page = "Screen Capture"
+                }
                 MenuCard("Review a position", "Load a FEN position and inspect the board.", "REVIEW") { page = "FEN Import" }
                 MenuCard("Review a game", "Paste a PGN game and step through its moves.", "IMPORT PGN") { page = "PGN Import" }
                 MenuCard("Settings", "Configure review and analysis preferences.", "SETTINGS") { page = "Settings" }
@@ -137,6 +174,33 @@ private fun ChessAssistApp() {
                 Text(if (sanHistory.isEmpty()) "No moves yet. Select a piece, then a highlighted legal destination." else sanHistory.chunked(2).mapIndexed { i, pair -> "${i + 1}. ${pair.joinToString(" ")}" }.joinToString("   "), color = Color.LightGray)
                 OutlinedButton(onClick = { boardFen = START_FEN; history = listOf(START_FEN); sanHistory = emptyList(); ply = 0; selected = null; refresh++ }) { Text("Reset board") }
                 Text("Move input is local practice only. This board does not connect to an online game.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
+            }
+            "Screen Capture" -> {
+                Text("Screen capture setup", style = MaterialTheme.typography.titleLarge)
+                Text("Android will ask you to approve each capture session. Choose the Chess.com app or the full screen in the system prompt. A persistent notification and floating control indicate when capture is active.", color = Color.LightGray)
+                Text(captureStatus, color = accent)
+                Button(onClick = {
+                    if (!Settings.canDrawOverlays(context)) {
+                        captureStatus = "Enable display-over-other-apps permission first."
+                        context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + context.packageName)))
+                    } else {
+                        val manager = context.getSystemService(android.content.Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        captureLauncher.launch(manager.createScreenCaptureIntent())
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("START SCREEN CAPTURE") }
+                OutlinedButton(onClick = {
+                    context.startService(Intent(context, ScreenCaptureService::class.java).setAction(ScreenCaptureService.ACTION_STOP))
+                    captureStatus = "Capture stopped."
+                    capturePreview = null
+                }, modifier = Modifier.fillMaxWidth()) { Text("STOP CAPTURE") }
+                OutlinedButton(onClick = {
+                    capturePreview = ScreenCaptureState.latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                    captureStatus = if (capturePreview != null) "Latest captured frame loaded below." else "No frame yet. Start capture and wait a moment."
+                }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH CAPTURE PREVIEW") }
+                capturePreview?.let { frame ->
+                    Image(bitmap = frame.asImageBitmap(), contentDescription = "Latest screen capture preview", modifier = Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
+                }
+                Text("This build verifies the Android capture and overlay-permission pipeline. Automatic chessboard location and piece recognition are the next implementation step; the preview is not yet converted into a chess position.", color = Color(0xFFFFC15A), style = MaterialTheme.typography.bodySmall)
             }
             "FEN Import" -> {
                 Text("Paste a FEN string from a position you want to study.")
@@ -258,8 +322,8 @@ private fun ChessAssistApp() {
                 Text("Chess Assist 0.6", style = MaterialTheme.typography.titleLarge)
                 Text("A companion for chess practice, position study and completed-game review.")
                 Text("Included: interactive legal-move board, FEN import, PGN replay, Stockfish move feedback for completed games, move navigation and review preferences.")
-                Text("Not included yet: automatic screen board recognition, evaluation bar and visual move arrows.")
-                Text("This app is designed for offline practice and reviewing completed games.")
+                Text("Screen capture permission flow and floating capture controller are now included. Automatic board recognition from captured frames is still in development.")
+                Text("Chessboard analysis overlays currently render on the app's own practice/review board.")
             }
         }
     }
