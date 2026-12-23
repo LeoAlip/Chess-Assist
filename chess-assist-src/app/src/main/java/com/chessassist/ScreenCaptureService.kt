@@ -39,6 +39,7 @@ class ScreenCaptureService : Service() {
     private var overlayView: TextView? = null
     private var windowManager: WindowManager? = null
     private var lastFrameAt = 0L
+    private var stopping = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -49,6 +50,7 @@ class ScreenCaptureService : Service() {
         }
 
         if (ScreenCaptureState.isCapturing) return START_STICKY
+        stopping = false
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -193,14 +195,17 @@ class ScreenCaptureService : Service() {
             .build()
 
     private fun stopCapture() {
+        if (stopping) return
+        stopping = true
         ScreenCaptureState.isCapturing = false
         virtualDisplay?.release()
         virtualDisplay = null
         reader?.setOnImageAvailableListener(null, null)
         reader?.close()
         reader = null
-        projection?.stop()
+        val activeProjection = projection
         projection = null
+        activeProjection?.stop()
         overlayView?.let { view ->
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
