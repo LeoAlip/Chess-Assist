@@ -338,8 +338,10 @@ private fun ChessBoardView(
         }
 
         Canvas(Modifier.fillMaxSize()) {
-            drawRect(Color(0xFF202326).copy(alpha = 0.9f), topLeft = Offset(0f, 0f), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
-            drawRect(Color(0xFFF1F0E8), topLeft = Offset(0f, size.height * (1f - whiteShare)), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height * whiteShare))
+            if (overlayReview != null) {
+                drawRect(Color(0xFF202326).copy(alpha = 0.9f), topLeft = Offset(0f, 0f), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height))
+                drawRect(Color(0xFFF1F0E8), topLeft = Offset(0f, size.height * (1f - whiteShare)), size = androidx.compose.ui.geometry.Size(5.dp.toPx(), size.height * whiteShare))
+            }
 
             if (showArrow && arrowFrom != null && arrowTo != null) {
                 fun center(uci: String): Offset? {
@@ -415,7 +417,7 @@ private fun findAttackHighlights(board: Board): Pair<Set<String>, Set<String>> {
                 offsets.forEach { (df, dr) ->
                     val target = pieceAt(file + df, rank + dr)
                     if (target != Piece.NONE && isWhite(target) != white) {
-                        attackers.add("\${'A' + file}$rank")
+                        attackers.add(('A' + file).toString() + rank.toString())
                         threatened.add(('A' + file + df).toString() + (rank + dr).toString())
                     }
                 }
