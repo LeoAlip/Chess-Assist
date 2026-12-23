@@ -335,7 +335,7 @@ class ScreenCaptureService : Service() {
                 ScreenCaptureState.lastPlacement = scan.placement
                 val fen = scan.placement + " " + ScreenCaptureState.sideToMove + " - - 0 1"
                 val analysis = analysePosition(fen, ScreenCaptureState.engineDepth())
-                val highlights = computeAttackHighlights(fen)
+                val highlights = computeAttackHighlightsForSide(fen, ScreenCaptureState.userSide ?: "w")
                 val data = ScreenOverlayData(
                     boardBounds = scan.bounds,
                     bestMove = analysis.bestMove,
