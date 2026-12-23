@@ -6,64 +6,28 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
-
-      - name: Unpack uploaded zip
-        run: |
-          if [ -f chess-assist.zip ]; then
-            unzip -o chess-assist.zip
-            rm chess-assist.zip
-            git config user.name "github-actions"
-            git config user.email "github-actions@users.noreply.github.com"
-            git add -A
-            git commit -m "Unpack chess-assist.zip"
-            git push
-          fi
-
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-
       - uses: android-actions/setup-android@v4.0.4
         with:
           accept-android-sdk-licenses: true
-
-      - name: Install Android SDK packages
-        run: |
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: "8.9"
-
-      - name: Verify Android project files
-        working-directory: chess-assist-src
-        run: |
-          test -f settings.gradle || test -f settings.gradle.kts
-          test -f app/build.gradle || test -f app/build.gradle.kts
-          test -f app/src/main/AndroidManifest.xml
-
-      - name: Fetch Stockfish
-        working-directory: chess-assist-src
-        run: |
-          if [ -f prepare.sh ]; then
-            bash prepare.sh
-          else
-            echo "prepare.sh is missing from chess-assist-src"
-            exit 1
-          fi
-
-      - name: Build APK
+      - name: Build debug APK
         working-directory: chess-assist-src
         run: gradle assembleDebug --stacktrace
-
       - uses: actions/upload-artifact@v6
         with:
           name: chess-assist-debug
