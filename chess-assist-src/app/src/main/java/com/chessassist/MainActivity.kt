@@ -142,7 +142,7 @@ private fun ChessAssistApp() {
                 MenuCard("Review a game", "Paste a PGN game and step through its moves.", "IMPORT PGN") { page = "PGN Import" }
                 MenuCard("Settings", "Configure review and analysis preferences.", "SETTINGS") { page = "Settings" }
                 MenuCard("About", "App information and feature availability.", "ABOUT") { page = "About" }
-                Text("Practice and completed-game review only. No live-game move assistance.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
+                Text("Screen capture, manual board scans and Stockfish overlays are available; scan again after the position changes.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
             }
             "Board" -> {
                 Text(if (board.sideToMove.toString() == "WHITE") "White to move" else "Black to move", color = Color.LightGray)
@@ -182,7 +182,7 @@ private fun ChessAssistApp() {
             }
             "Screen Capture" -> {
                 Text("Screen capture setup", style = MaterialTheme.typography.titleLarge)
-                Text("Android will ask you to approve each capture session. Choose the Chess.com app or the full screen in the system prompt. A persistent notification and floating control indicate when capture is active.", color = Color.LightGray)
+                Text("Android will ask you to approve each capture session. Choose Entire screen in Android's system prompt so the board coordinates match the overlay. A persistent notification and floating control indicate when capture is active.", color = Color.LightGray)
                 Text(captureStatus, color = accent)
                 Button(onClick = {
                     if (!Settings.canDrawOverlays(context)) {
@@ -421,8 +421,8 @@ private fun ChessAssistApp() {
                 Text("Chess Assist 0.6", style = MaterialTheme.typography.titleLarge)
                 Text("A companion for chess practice, position study and completed-game review.")
                 Text("Included: interactive legal-move board, FEN import, PGN replay, Stockfish move feedback for completed games, move navigation and review preferences.")
-                Text("Screen capture, floating capture control and on-device chessboard/piece recognition are included. Live analysis arrows on the captured board are still in development.")
-                Text("Chessboard analysis overlays currently render on the app's own practice/review board.")
+                Text("Screen capture, on-device chessboard recognition, one-position Stockfish analysis and a floating arrow/threat overlay are included. Automatic continuous rescanning after every move is still in development.")
+                Text("Check the recognition confidence and confirm the side to move before relying on a screen scan.")
             }
         }
     }
