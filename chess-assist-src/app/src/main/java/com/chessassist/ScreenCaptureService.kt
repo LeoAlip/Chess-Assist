@@ -21,7 +21,13 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.SeekBar
+import android.widget.Switch
 import android.view.WindowManager.LayoutParams
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -46,6 +52,9 @@ class ScreenCaptureService : Service() {
     private var chessOverlayView: ChessBoardOverlayView? = null
     private var windowManager: WindowManager? = null
     private var lastFrameAt = 0L
+    private var lastScannedGeneration = -1L
+    private var menuWindow: PopupWindow? = null
+    private val autoScan = object : Runnable { override fun run() { if (ScreenCaptureState.isCapturing) { scanLatestFrame(); mainHandler.postDelayed(this, 1250L) } } }
     private var stopping = false
     private val analysisScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scanJob: Job? = null
@@ -133,6 +142,7 @@ class ScreenCaptureService : Service() {
             )
             ScreenCaptureState.isCapturing = true
             showFloatingController()
+            mainHandler.postDelayed(autoScan, 900L)
         } catch (_: Exception) {
             stopCapture()
         }
@@ -174,37 +184,29 @@ class ScreenCaptureService : Service() {
         }
 
         val pill = TextView(this).apply {
-            text = ScreenCaptureState.overlayData?.let { "CHESS ASSIST  •  ${it.bestMove}  •  ${it.evaluation}  •  TAP TO SCAN" } ?: "CHESS ASSIST  •  TAP TO SCAN  •  HOLD TO STOP"
-            textSize = 12f
+            text = "C"; textSize = 20f; gravity = Gravity.CENTER
             setTextColor(android.graphics.Color.WHITE)
-            setPadding(16, 11, 16, 11)
-            background = GradientDrawable().apply {
-                setColor(android.graphics.Color.argb(235, 20, 30, 38))
-                cornerRadius = 28f
-                setStroke(2, android.graphics.Color.rgb(50, 216, 255))
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(android.graphics.Color.rgb(20,30,38)); setStroke(2, android.graphics.Color.rgb(50,216,255)) }
+            elevation = 14f; contentDescription = "Chess Assist menu. Drag to move."
+        }
+        val params = LayoutParams(dp(54), dp(54), LayoutParams.TYPE_APPLICATION_OVERLAY,
+            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL or LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply { gravity = Gravity.TOP or Gravity.END; x = 20; y = 180 }
+        var downX = 0f; var downY = 0f; var initialX = 0; var initialY = 0; var dragged = false
+        pill.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> { downX=event.rawX; downY=event.rawY; initialX=params.x; initialY=params.y; dragged=false; true }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx=(event.rawX-downX).toInt(); val dy=(event.rawY-downY).toInt()
+                    if (kotlin.math.abs(dx)+kotlin.math.abs(dy)>10) dragged=true
+                    if (dragged) { params.x=(initialX-dx).coerceAtLeast(0); params.y=(initialY+dy).coerceAtLeast(0); try { wm.updateViewLayout(pill,params) } catch (_:Exception) {} }
+                    true
+                }
+                MotionEvent.ACTION_UP -> { if (!dragged) showSettingsMenu(pill); true }
+                else -> true
             }
-            elevation = 12f
-            contentDescription = "Tap to scan the chessboard; long-press to stop screen capture"
-            setOnClickListener { scanLatestFrame() }
-            setOnLongClickListener { stopCapture(); true }
         }
-        val params = LayoutParams(
-            LayoutParams.WRAP_CONTENT,
-            LayoutParams.WRAP_CONTENT,
-            LayoutParams.TYPE_APPLICATION_OVERLAY,
-            LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
-            PixelFormat.TRANSLUCENT
-        ).apply {
-            gravity = Gravity.TOP or Gravity.END
-            x = 18
-            y = 160
-        }
-        try {
-            wm.addView(pill, params)
-            overlayView = pill
-        } catch (_: Exception) {
-            overlayView = null
-        }
+        try { wm.addView(pill,params); overlayView=pill } catch (_:Exception) { overlayView=null }
     }
 
     private fun createNotificationChannel() {
@@ -248,21 +250,71 @@ class ScreenCaptureService : Service() {
             try { windowManager?.removeView(view) } catch (_: Exception) { }
         }
         chessOverlayView = null
+        mainHandler.removeCallbacks(autoScan)
+        menuWindow?.dismiss(); menuWindow=null
         ScreenCaptureState.overlayData = null
         ScreenCaptureState.lastPlacement = null
+        ScreenCaptureState.userSide = null
         ScreenCaptureState.clearFrame()
         scanJob?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun showSettingsMenu(anchor: View) {
+        if (menuWindow?.isShowing == true) { menuWindow?.dismiss(); menuWindow=null; return }
+        val panel = LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(12),dp(16),dp(12))
+            background=GradientDrawable().apply { setColor(android.graphics.Color.rgb(18,27,34)); cornerRadius=dp(16).toFloat(); setStroke(dp(1),android.graphics.Color.rgb(50,216,255)) }
+        }
+        fun label(value:String,size:Float=14f) {
+            panel.addView(TextView(this).apply { text=value; textSize=size; setTextColor(android.graphics.Color.WHITE); setPadding(0,dp(5),0,dp(5)) })
+        }
+        fun toggle(title:String,initial:Boolean,changed:(Boolean)->Unit) {
+            panel.addView(Switch(this).apply { text=title; textSize=13f; setTextColor(android.graphics.Color.WHITE); isChecked=initial; setOnCheckedChangeListener { _,v -> changed(v); chessOverlayView?.invalidate() } })
+        }
+        label("CHESS ASSIST",17f)
+        toggle("Best-move arrows",ScreenCaptureState.showArrows) { ScreenCaptureState.showArrows=it }
+        toggle("Threatened pieces",ScreenCaptureState.showThreatened) { ScreenCaptureState.showThreatened=it }
+        toggle("Opponent attack highlights",ScreenCaptureState.showAttackers) { ScreenCaptureState.showAttackers=it }
+        toggle("Evaluation bar",ScreenCaptureState.showEvaluation) { ScreenCaptureState.showEvaluation=it }
+        val elo=listOf("700+","1000+","1200+","1500+","1800+","2000+")
+        label("ENGINE STRENGTH  •  LEVEL ${ScreenCaptureState.depthLevel}")
+        val strength=TextView(this).apply { text="Approx. Elo target: ${elo[ScreenCaptureState.depthLevel-1]}"; textSize=12f; setTextColor(android.graphics.Color.LTGRAY) }
+        panel.addView(strength)
+        panel.addView(SeekBar(this).apply {
+            max=5; progress=ScreenCaptureState.depthLevel-1
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar:SeekBar?,progress:Int,fromUser:Boolean) {
+                    ScreenCaptureState.depthLevel=progress+1
+                    strength.text="Approx. Elo target: ${elo[progress]}"
+                }
+                override fun onStartTrackingTouch(seekBar:SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar:SeekBar?) {}
+            })
+        })
+        label("User side: ${if (ScreenCaptureState.userSide == "b") "Black" else "White"}",12f)
+        val popup=PopupWindow(panel,dp(270),WindowManager.LayoutParams.WRAP_CONTENT,false).apply {
+            isOutsideTouchable=true; setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
+            elevation=dp(12).toFloat(); setOnDismissListener { menuWindow=null }
+        }
+        menuWindow=popup
+        try { popup.showAtLocation(anchor,Gravity.TOP or Gravity.END,16,240) } catch (_:Exception) { menuWindow=null }
+    }
+
     private fun scanLatestFrame() {
         if (!ScreenCaptureState.isCapturing || scanJob?.isActive == true) return
+        val generation = ScreenCaptureState.frameGeneration
+        if (generation == lastScannedGeneration) return
         val frame = ScreenCaptureState.copyLatestFrame()
         if (frame == null) {
             overlayView?.text = "NO FRAME YET  •  TRY AGAIN"
             return
         }
+        lastScannedGeneration = generation
         scanJob = analysisScope.launch {
             try {
                 val scan = BoardRecognizer.recognize(this@ScreenCaptureService, frame)
@@ -275,13 +327,14 @@ class ScreenCaptureService : Service() {
                     return@launch
                 }
 
+                if (ScreenCaptureState.userSide == null) ScreenCaptureState.userSide = if (scan.orientation == "black") "b" else "w"
                 val previousPlacement = ScreenCaptureState.lastPlacement
                 if (previousPlacement != null && previousPlacement != scan.placement) {
                     ScreenCaptureState.sideToMove = if (ScreenCaptureState.sideToMove == "w") "b" else "w"
                 }
                 ScreenCaptureState.lastPlacement = scan.placement
                 val fen = scan.placement + " " + ScreenCaptureState.sideToMove + " - - 0 1"
-                val analysis = analysePosition(fen, 12)
+                val analysis = analysePosition(fen, ScreenCaptureState.engineDepth())
                 val highlights = computeAttackHighlights(fen)
                 val data = ScreenOverlayData(
                     boardBounds = scan.bounds,
