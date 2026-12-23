@@ -234,13 +234,13 @@ private fun ChessAssistApp() {
                 Slider(multiPv.toFloat(), { multiPv = it.toInt() }, valueRange = 1f..5f, steps = 3)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Show move arrows"); Switch(arrows, { arrows = it }) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { Text("Sound effects"); Switch(sound, { sound = it }) }
-                Text("These preferences are stored for the review interface. Engine evaluation is not connected in this build.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
+                Text("Stockfish uses this depth when analysing saved completed games. Higher depth takes longer.", color = Color(0xFF9EAAA9), style = MaterialTheme.typography.bodySmall)
             }
             "About" -> {
                 Text("Chess Assist 0.6", style = MaterialTheme.typography.titleLarge)
                 Text("A companion for chess practice, position study and completed-game review.")
-                Text("Included: interactive legal-move board, FEN import, PGN replay, move navigation and review preferences.")
-                Text("Not included yet: Stockfish evaluation, evaluation bar, automatic board recognition and move arrows.")
+                Text("Included: interactive legal-move board, FEN import, PGN replay, Stockfish move feedback for completed games, move navigation and review preferences.")
+                Text("Not included yet: automatic screen board recognition, evaluation bar and visual move arrows.")
                 Text("This app is designed for offline practice and reviewing completed games.")
             }
         }
