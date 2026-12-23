@@ -77,6 +77,11 @@ class ScreenCaptureService : Service() {
 
         if (ScreenCaptureState.isCapturing) return START_STICKY
         stopping = false
+        // Keep the detected player side across capture sessions and app restarts.
+        if (ScreenCaptureState.userSide == null) {
+            ScreenCaptureState.userSide = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_USER_SIDE, null)
+        }
 
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
@@ -254,7 +259,8 @@ class ScreenCaptureService : Service() {
         menuWindow?.dismiss(); menuWindow=null
         ScreenCaptureState.overlayData = null
         ScreenCaptureState.lastPlacement = null
-        ScreenCaptureState.userSide = null
+        // Do not clear userSide here: board orientation identifies the bottom side,
+        // and that choice is saved for the next assistance session.
         ScreenCaptureState.clearFrame()
         scanJob?.cancel()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -296,7 +302,9 @@ class ScreenCaptureService : Service() {
                 override fun onStopTrackingTouch(seekBar:SeekBar?) {}
             })
         })
-        label("User side: ${if (ScreenCaptureState.userSide == "b") "Black" else "White"}",12f)
+        val savedSide = ScreenCaptureState.userSide
+        label("Player side saved: ${when (savedSide) { "b" -> "Black"; "w" -> "White"; else -> "Not detected yet" }}",12f)
+        label("Bottom of detected board: ${if (ScreenCaptureState.overlayData?.orientation == "black") "Black" else "White"}",11f)
         val popup=PopupWindow(panel,dp(270),WindowManager.LayoutParams.WRAP_CONTENT,true).apply {
             isOutsideTouchable=true; setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT))
             elevation=dp(12).toFloat(); setOnDismissListener { menuWindow=null }
@@ -327,7 +335,13 @@ class ScreenCaptureService : Service() {
                     return@launch
                 }
 
-                if (ScreenCaptureState.userSide == null) ScreenCaptureState.userSide = if (scan.orientation == "black") "b" else "w"
+                if (ScreenCaptureState.userSide == null) {
+                    // BoardRecognizer normalizes the board and reports which color is at the bottom.
+                    val detectedSide = if (scan.orientation == "black") "b" else "w"
+                    ScreenCaptureState.userSide = detectedSide
+                    getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                        .putString(KEY_USER_SIDE, detectedSide).apply()
+                }
                 val previousPlacement = ScreenCaptureState.lastPlacement
                 if (previousPlacement != null && previousPlacement != scan.placement) {
                     ScreenCaptureState.sideToMove = if (ScreenCaptureState.sideToMove == "w") "b" else "w"
@@ -370,5 +384,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_DATA = "capture_result_data"
         private const val CHANNEL_ID = "chess_assist_capture"
         private const val NOTIFICATION_ID = 6204
+        private const val PREFS_NAME = "chess_assist_preferences"
+        private const val KEY_USER_SIDE = "detected_player_side"
     }
 }
