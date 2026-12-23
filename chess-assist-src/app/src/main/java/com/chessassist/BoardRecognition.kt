@@ -3,6 +3,9 @@ package com.chessassist
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.RectF
+import com.github.bhlangonijr.chesslib.Board
+import com.github.bhlangonijr.chesslib.Piece
+import com.github.bhlangonijr.chesslib.Square
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
@@ -314,4 +317,63 @@ object BoardRecognizer {
         }
         return placement to "white"
     }
+}
+
+fun computeAttackHighlights(fen: String): Pair<Set<String>, Set<String>> {
+    val board = Board().apply { loadFromFen(fen) }
+    val attackers = mutableSetOf<String>()
+    val threatened = mutableSetOf<String>()
+    fun pieceAt(file: Int, rank: Int): Piece {
+        if (file !in 0..7 || rank !in 1..8) return Piece.NONE
+        return board.getPiece(Square.valueOf(('A' + file).toString() + rank))
+    }
+    fun isWhite(piece: Piece) = piece != Piece.NONE && piece.pieceSide.toString() == "WHITE"
+    for (rank in 1..8) for (file in 0..7) {
+        val piece = pieceAt(file, rank)
+        if (piece == Piece.NONE) continue
+        val white = isWhite(piece)
+        val kind = piece.name.substringAfter('_')
+        fun mark(df: Int, dr: Int) {
+            val tf = file + df
+            val tr = rank + dr
+            val target = pieceAt(tf, tr)
+            if (target != Piece.NONE && isWhite(target) != white) {
+                attackers.add(('A' + file).toString() + rank)
+                threatened.add(('A' + tf).toString() + tr)
+            }
+        }
+        when (kind) {
+            "PAWN" -> {
+                val direction = if (white) 1 else -1
+                mark(-1, direction)
+                mark(1, direction)
+            }
+            "KNIGHT", "KING" -> {
+                val offsets = if (kind == "KNIGHT") {
+                    listOf(1 to 2, 2 to 1, 2 to -1, 1 to -2, -1 to -2, -2 to -1, -2 to 1, -1 to 2)
+                } else {
+                    listOf(-1 to -1, 0 to -1, 1 to -1, -1 to 0, 1 to 0, -1 to 1, 0 to 1, 1 to 1)
+                }
+                offsets.forEach { (df, dr) -> mark(df, dr) }
+            }
+            else -> {
+                val directions = when (kind) {
+                    "BISHOP" -> listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1)
+                    "ROOK" -> listOf(-1 to 0, 1 to 0, 0 to -1, 0 to 1)
+                    else -> listOf(-1 to -1, 1 to -1, -1 to 1, 1 to 1, -1 to 0, 1 to 0, 0 to -1, 0 to 1)
+                }
+                directions.forEach { (df, dr) ->
+                    var tf = file + df
+                    var tr = rank + dr
+                    while (tf in 0..7 && tr in 1..8) {
+                        mark(tf - file, tr - rank)
+                        if (pieceAt(tf, tr) != Piece.NONE) break
+                        tf += df
+                        tr += dr
+                    }
+                }
+            }
+        }
+    }
+    return attackers to threatened
 }
