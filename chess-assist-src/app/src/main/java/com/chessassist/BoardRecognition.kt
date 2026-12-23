@@ -82,13 +82,14 @@ object BoardRecognizer {
         val minConfidence = confidence.minOrNull() ?: 0f
         val meanConfidence = confidence.average().toFloat()
         val fen = "$placement w - - 0 1"
+        val plausible = placement.count { it == 'K' } == 1 && placement.count { it == 'k' } == 1
         return BoardRecognitionResult(
             placement = placement,
             fen = fen,
             bounds = RectF(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat()),
             minConfidence = minConfidence,
             meanConfidence = meanConfidence,
-            reliable = minConfidence >= CONFIDENCE_FLOOR,
+            reliable = minConfidence >= CONFIDENCE_FLOOR && plausible,
             orientation = orientation.second
         )
     }
