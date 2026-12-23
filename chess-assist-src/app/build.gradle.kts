@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "com.chessassist"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.chessassist"
         minSdk = 26
