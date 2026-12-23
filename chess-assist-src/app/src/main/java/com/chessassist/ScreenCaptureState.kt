@@ -19,6 +19,8 @@ data class ScreenOverlayData(
 object ScreenCaptureState {
     @Volatile var isCapturing: Boolean = false
     @Volatile var overlayData: ScreenOverlayData? = null
+    @Volatile var sideToMove: String = "w"
+    @Volatile var lastPlacement: String? = null
     @Volatile private var latestFrame: Bitmap? = null
 
     @Synchronized
