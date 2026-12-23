@@ -53,8 +53,12 @@ class ScreenCaptureService : Service() {
     private var windowManager: WindowManager? = null
     private var lastFrameAt = 0L
     private var lastScannedGeneration = -1L
+    private var candidatePlacement: String? = null
+    private var candidatePlacementFrames = 0
+    private var lastAnalyzedPlacement: String? = null
+    private var lastAnalysisAt = 0L
     private var menuWindow: PopupWindow? = null
-    private val autoScan = object : Runnable { override fun run() { if (ScreenCaptureState.isCapturing) { scanLatestFrame(); mainHandler.postDelayed(this, 1250L) } } }
+    private val autoScan = object : Runnable { override fun run() { if (ScreenCaptureState.isCapturing) { scanLatestFrame(); mainHandler.postDelayed(this, 850L) } } }
     private var stopping = false
     private val analysisScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var scanJob: Job? = null
@@ -259,6 +263,10 @@ class ScreenCaptureService : Service() {
         menuWindow?.dismiss(); menuWindow=null
         ScreenCaptureState.overlayData = null
         ScreenCaptureState.lastPlacement = null
+        candidatePlacement = null
+        candidatePlacementFrames = 0
+        lastAnalyzedPlacement = null
+        lastAnalysisAt = 0L
         // Do not clear userSide here: board orientation identifies the bottom side,
         // and that choice is saved for the next assistance session.
         ScreenCaptureState.clearFrame()
@@ -342,26 +350,55 @@ class ScreenCaptureService : Service() {
                     getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                         .putString(KEY_USER_SIDE, detectedSide).apply()
                 }
+                // Require two matching recognitions before accepting a position.
+                if (candidatePlacement != scan.placement) {
+                    candidatePlacement = scan.placement
+                    candidatePlacementFrames = 1
+                    return@launch
+                }
+                candidatePlacementFrames++
+                if (candidatePlacementFrames < 2) return@launch
+
                 val previousPlacement = ScreenCaptureState.lastPlacement
-                if (previousPlacement != null && previousPlacement != scan.placement) {
-                    ScreenCaptureState.sideToMove = if (ScreenCaptureState.sideToMove == "w") "b" else "w"
+                val positionChanged = previousPlacement != scan.placement
+                if (positionChanged && previousPlacement != null) {
+                    // Infer turn from a legal move, not from any temporary pixel change.
+                    inferNextSideToMove(previousPlacement, scan.placement)?.let {
+                        ScreenCaptureState.sideToMove = it
+                    }
                 }
                 ScreenCaptureState.lastPlacement = scan.placement
+
+                // Refresh the unchanged position every four seconds while a player is thinking.
+                val now = SystemClock.elapsedRealtime()
+                val shouldAnalyse = positionChanged ||
+                    lastAnalyzedPlacement != scan.placement ||
+                    now - lastAnalysisAt >= 4000L
+                if (!shouldAnalyse) return@launch
+
                 val fen = scan.placement + " " + ScreenCaptureState.sideToMove + " - - 0 1"
                 val analysis = analysePosition(fen, ScreenCaptureState.engineDepth())
-                val highlights = computeAttackHighlightsForSide(fen, ScreenCaptureState.userSide ?: "w")
+                val userSide = ScreenCaptureState.userSide ?: "w"
+                val userCanPlayThisMove = bestMoveStartsForSide(fen, analysis.bestMove, userSide)
+                val highlights = computeAttackHighlightsForSide(fen, userSide)
                 val data = ScreenOverlayData(
                     boardBounds = scan.bounds,
-                    bestMove = analysis.bestMove,
+                    bestMove = if (userCanPlayThisMove) analysis.bestMove else "",
                     attackers = highlights.first,
                     threatened = highlights.second,
                     orientation = scan.orientation,
                     evaluation = analysis.evaluation
                 )
+                lastAnalyzedPlacement = scan.placement
+                lastAnalysisAt = now
                 ScreenCaptureState.overlayData = data
                 mainHandler.post {
                     chessOverlayView?.update(data)
-                    overlayView?.contentDescription = "Chess Assist. Best move ${analysis.bestMove}. Evaluation ${analysis.evaluation}"
+                    overlayView?.contentDescription = if (userCanPlayThisMove) {
+                        "Chess Assist. Your move: ${analysis.bestMove}. Evaluation ${analysis.evaluation}"
+                    } else {
+                        "Chess Assist is analysing the opponent's turn. Evaluation ${analysis.evaluation}"
+                    }
                 }
             } catch (_: Exception) {
                 mainHandler.post { overlayView?.contentDescription = "Scan failed. Waiting for next automatic scan" }
