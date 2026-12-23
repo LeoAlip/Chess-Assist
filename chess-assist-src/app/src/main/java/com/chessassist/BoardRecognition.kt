@@ -404,5 +404,5 @@ fun computeAttackHighlightsForSide(fen: String, userSide: String): Pair<Set<Stri
         val piece = pieces[square.lowercase()]
         piece != null && piece.isUpperCase() == userIsWhite
     }
-    return opponentAttackers to userThreatened
+    return opponentAttackers.toSet() to userThreatened.toSet()
 }
