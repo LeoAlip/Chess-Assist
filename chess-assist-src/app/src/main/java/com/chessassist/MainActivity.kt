@@ -196,7 +196,7 @@ private fun ChessAssistApp() {
                     capturePreview = null
                 }, modifier = Modifier.fillMaxWidth()) { Text("STOP CAPTURE") }
                 OutlinedButton(onClick = {
-                    capturePreview = ScreenCaptureState.latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                    capturePreview = ScreenCaptureState.copyLatestFrame()
                     captureStatus = if (capturePreview != null) "Latest captured frame loaded below." else "No frame yet. Start capture and wait a moment."
                 }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH CAPTURE PREVIEW") }
                 Button(
