@@ -201,7 +201,7 @@ private fun ChessAssistApp() {
                 }, modifier = Modifier.fillMaxWidth()) { Text("REFRESH CAPTURE PREVIEW") }
                 Button(
                     onClick = {
-                        val frame = ScreenCaptureState.latestFrame?.copy(Bitmap.Config.ARGB_8888, false)
+                        val frame = ScreenCaptureState.copyLatestFrame()
                         if (frame == null) {
                             captureStatus = "No screen frame available. Start capture and wait a moment."
                         } else if (!isRecognizing) {
