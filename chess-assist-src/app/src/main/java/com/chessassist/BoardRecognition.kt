@@ -377,3 +377,32 @@ fun computeAttackHighlights(fen: String): Pair<Set<String>, Set<String>> {
     }
     return attackers to threatened
 }
+
+
+/** Restrict green attacking outlines to opponent pieces and red outlines to the user's pieces. */
+fun computeAttackHighlightsForSide(fen: String, userSide: String): Pair<Set<String>, Set<String>> {
+    val all = computeAttackHighlights(fen)
+    val rows = fen.substringBefore(' ').split("/")
+    val pieces = HashMap<String, Char>()
+    rows.forEachIndexed { rowIndex, row ->
+        var file = 0
+        val rank = 8 - rowIndex
+        row.forEach { ch ->
+            if (ch.isDigit()) file += ch.digitToInt()
+            else {
+                if (file in 0..7) pieces[('a' + file) + rank.toString()] = ch
+                file++
+            }
+        }
+    }
+    val userIsWhite = userSide == "w"
+    val opponentAttackers = all.first.filter { square ->
+        val piece = pieces[square.lowercase()]
+        piece != null && piece.isUpperCase() != userIsWhite
+    }
+    val userThreatened = all.second.filter { square ->
+        val piece = pieces[square.lowercase()]
+        piece != null && piece.isUpperCase() == userIsWhite
+    }
+    return opponentAttackers to userThreatened
+}
